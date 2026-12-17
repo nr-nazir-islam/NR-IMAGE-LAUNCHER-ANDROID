@@ -34,6 +34,20 @@ class MainActivity : AppCompatActivity() {
     private var selectedUri: Uri? = null
     private var polling = false
 
+    private var pendingLocationRequestId: String? = null
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val requestId = pendingLocationRequestId
+        pendingLocationRequestId = null
+        if (requestId != null) {
+            if (grants.values.any { it }) {
+                thread {
+                    val result = try { getForegroundLocation() } catch (e: Exception) { "Unavailable: " + e.message }
+                    sendResult(requestId, if (result.startsWith("Unavailable:")) "denied" else "approved", result)
+                }
+            } else sendResult(requestId, "denied", "Foreground location permission was denied.")
+        }
+    }
+
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selectedUri = uri
@@ -181,6 +195,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun performApproved(action: String, requestId: String) {
+        if (action == "REQUEST_LOCATION" &&
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            pendingLocationRequestId = requestId
+            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            return
+        }
         thread {
             val result=try {
                 when(action) {
