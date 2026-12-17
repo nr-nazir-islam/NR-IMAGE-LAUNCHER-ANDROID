@@ -28,8 +28,6 @@ class MainActivity : AppCompatActivity() {
     private val pairingCode = "Qwertyuiop1@"
     private lateinit var status: TextView
     private lateinit var backend: EditText
-    private lateinit var device: EditText
-    private lateinit var token: EditText
     private lateinit var preview: ImageView
     private val prefs by lazy { getSharedPreferences("nr_connection", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
@@ -70,9 +68,7 @@ class MainActivity : AppCompatActivity() {
         backend.isEnabled = false
         backend.isFocusable = false
         backend.isClickable = false
-        device.setText(prefs.getString("device", ""))
-        token.setText(prefs.getString("token", ""))
-        if (device.text.isNotBlank() && token.text.isNotBlank()) startPolling() else pairDevice()
+        if (!prefs.getString("device", "").isNullOrBlank() && !prefs.getString("token", "").isNullOrBlank()) startPolling() else pairDevice()
     }
 
     private fun buildUi() {
@@ -93,9 +89,6 @@ class MainActivity : AppCompatActivity() {
         backend.isClickable = false
         panel.addView(backend)
         panel.addView(label("Pairing code is configured in the app source."))
-        device=field("Device ID"); panel.addView(device)
-        token=field("Device token", true); panel.addView(token)
-        panel.addView(button("SAVE AND CONNECT") { saveAndConnect() })
         panel.addView(button("SELECT IMAGE") { picker.launch(arrayOf("image/*")) })
         preview=ImageView(this).apply { adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setBackgroundColor(0xFF263449.toInt()) }
         panel.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,300))
@@ -134,20 +127,12 @@ class MainActivity : AppCompatActivity() {
                 val stream=if(conn.responseCode in 200..299) conn.inputStream else conn.errorStream
                 val data=JSONObject(stream.bufferedReader().use { it.readText() }); conn.disconnect()
                 if(data.has("error")) throw IllegalStateException(data.getString("error"))
-                runOnUiThread {
-                    device.setText(data.getString("deviceId")); token.setText(data.getString("token"))
-                    saveAndConnect()
-                }
+                prefs.edit().putString("backend", defaultBackendUrl)
+                    .putString("device", data.getString("deviceId"))
+                    .putString("token", data.getString("token")).apply()
+                runOnUiThread { startPolling() }
             } catch(e: Exception) { runOnUiThread { status.text="Pairing failed: "+e.message } }
         }
-    }
-
-    private fun saveAndConnect() {
-        val base=defaultBackendUrl.trimEnd('/')
-        val id=device.text.toString().trim(); val secret=token.text.toString().trim()
-        if(!base.startsWith("https://") || id.isBlank() || secret.isBlank()) { status.text="Enter valid HTTPS URL, device ID and token."; return }
-        prefs.edit().putString("backend",defaultBackendUrl).putString("device",id).putString("token",secret).apply()
-        startPolling()
     }
 
     private fun startPolling() {
