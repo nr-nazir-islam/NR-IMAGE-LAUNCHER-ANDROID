@@ -91,7 +91,8 @@ class MainActivity : AppCompatActivity() {
         backend.isFocusable = false
         backend.isClickable = false
         panel.addView(backend)
-        pairing=field("One-time pairing code", true); panel.addView(pairing)
+        panel.addView(label("এখানে Pairing Code লিখুন"))
+        pairing=field("Pairing Code লিখুন", true); panel.addView(pairing)
         panel.addView(button("PAIR DEVICE") { pairDevice() })
         device=field("Device ID"); panel.addView(device)
         token=field("Device token", true); panel.addView(token)
