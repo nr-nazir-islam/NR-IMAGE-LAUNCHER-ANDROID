@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var selectedUri: Uri? = null
     private var polling = false
+    private var lastKnownCoordinates: Pair<Double, Double>? = null
 
     private var pendingLocationRequestId: String? = null
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -94,7 +95,10 @@ class MainActivity : AppCompatActivity() {
         panel.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,300))
         status=label("Not connected.")
         panel.addView(status)
-        panel.addView(label("Only PING, DEVICE_STATUS, foreground location and selected-image filename requests are supported. Every request needs approval here."))
+        panel.addView(button("RUN LOCATION SECURITY TEST") { runLocationSecurityTest() })
+        panel.addView(button("OPEN LAST LOCATION IN GOOGLE MAPS") { openLastLocationInMaps() })
+        panel.addView(label("Security test checks Android's permission enforcement. It does not bypass permissions or collect location without consent."))
+        panel.addView(label("Only PING, DEVICE_STATUS, foreground location and selected-image filename requests are supported. Every remote request needs approval here."))
         scroll.addView(panel); root.addView(scroll); setContentView(root)
     }
 
@@ -208,6 +212,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun runLocationSecurityTest() {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val result = if (!fine && !coarse) {
+            "PASS: Android reports Location permission denied. No GPS request was made."
+        } else {
+            "INFO: Location permission is already granted. The app will only read foreground location after an explicit user action."
+        }
+        prefs.edit().putString("last_security_test", result).putLong("last_security_test_at", System.currentTimeMillis()).apply()
+        status.text = result
+    }
+
+    private fun openLastLocationInMaps() {
+        val point = lastKnownCoordinates
+        if (point == null) {
+            status.text = "No permitted location is available yet. Run an approved foreground location request first."
+            return
+        }
+        val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${point.first},${point.second}")
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
+    }
+
     private fun getSelectedFilename(): String {
         val uri=selectedUri ?: throw IllegalStateException("Select an image in the app first.")
         var name="selected-image"
@@ -231,6 +257,7 @@ class MainActivity : AppCompatActivity() {
             } catch(_: SecurityException) {}
         }
         val loc=best ?: throw IllegalStateException("No recent location available. Enable device location and retry.")
+        lastKnownCoordinates = Pair(loc.latitude, loc.longitude)
         return "Latitude=${loc.latitude}, Longitude=${loc.longitude}, AccuracyMeters=${loc.accuracy}"
     }
 
