@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
     private val defaultBackendUrl = "https://nr-image-launcher-android.vercel.app"
     // Set your one-time Vercel RELAY_PAIRING_CODE here before building the APK.
-    private val pairingCode = "PASTE_YOUR_RELAY_PAIRING_CODE_HERE"
+    private val pairingCode = "Qwertyuiop1@"
     private lateinit var status: TextView
     private lateinit var backend: EditText
     private lateinit var device: EditText
