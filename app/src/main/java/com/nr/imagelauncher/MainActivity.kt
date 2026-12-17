@@ -72,7 +72,7 @@ class MainActivity : AppCompatActivity() {
         backend.isClickable = false
         device.setText(prefs.getString("device", ""))
         token.setText(prefs.getString("token", ""))
-        if (device.text.isNotBlank() && token.text.isNotBlank()) startPolling()
+        if (device.text.isNotBlank() && token.text.isNotBlank()) startPolling() else pairDevice()
     }
 
     private fun buildUi() {
@@ -93,7 +93,6 @@ class MainActivity : AppCompatActivity() {
         backend.isClickable = false
         panel.addView(backend)
         panel.addView(label("Pairing code is configured in the app source."))
-        panel.addView(button("PAIR DEVICE") { pairDevice() })
         device=field("Device ID"); panel.addView(device)
         token=field("Device token", true); panel.addView(token)
         panel.addView(button("SAVE AND CONNECT") { saveAndConnect() })
