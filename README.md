@@ -1,30 +1,26 @@
-# NR Image Launcher (Android)
+# NR Image Launcher (Android) — permission test build
 
-A transparent Android image launcher with an optional, explicitly paired connection to a Windows PC.
+## Requested permissions only
+- Photos / image files: `READ_MEDIA_IMAGES` (Android 13+), `READ_MEDIA_VISUAL_USER_SELECTED` (Android 14+), or `READ_EXTERNAL_STORAGE` (Android 12 and older).
+- Foreground location: `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`.
 
-## Important behavior
-- On first launch, the app opens Android's system photo/file picker. Android asks the user to select a file; the app does not request unrestricted storage access.
-- Selecting an image only previews it. An image never executes code or launches an attached payload.
-- Windows connection is optional and requires the user to enter the PC address and port, then tap Connect.
-- The companion PowerShell listener is restricted to a small read-only command allowlist. It does not accept arbitrary shell commands, elevate privileges, or run as Administrator.
-- Keep the PC listener on a trusted private network only. Do not expose its port to the internet.
+No INTERNET, camera, microphone, contacts, SMS, phone, background location, accessibility service, overlay, boot receiver, or background service permission is declared in this test build.
 
-## Android build
-Open this project in Android Studio (JDK 17, Android Gradle Plugin 8.5.2) or run:
+The app requests the selected permissions at launch, then opens Android's image picker. An image is only previewed; it never executes code.
 
-```bash
+## Launch from Termux
+After installing the APK, run:
+```sh
+am start -n com.nr.imagelauncher/.MainActivity
+```
+This launches the visible app only. It does not grant permissions or bypass Android's permission prompts. Grant the requested permissions in the app's Android system dialog.
+
+## Build
+Open in Android Studio with JDK 17, or run:
+```sh
 gradle :app:assembleDebug
 ```
+APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Windows companion
-See `windows/Start-NRTerminalBridge.ps1`. Run it in a normal, non-Administrator PowerShell/Windows Terminal window. It displays the PC's local IPv4 addresses and listens only on the local network. The bridge accepts only the documented read-only commands.
-
-## Pairing
-1. Start the Windows companion on the PC.
-2. Note the displayed LAN IPv4 address and port.
-3. In the Android app, enter the address and port and tap Connect.
-4. Use the built-in buttons for the supported read-only commands. No arbitrary command textbox is provided.
-
-This is a starter project. Use it only on devices and networks you own or are authorized to use.
+## Note
+This permission-test build intentionally has no Windows network bridge. Android requires the normal INTERNET permission for LAN communication with a Windows PC; it has been removed to honor the current request for only file and location permissions.
