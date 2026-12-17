@@ -24,3 +24,12 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Note
 The app now includes a foreground-only HTTPS relay client. Pair it using the Vercel pairing code; location access is requested only after you approve a location request on the phone. The Windows companion supports only the fixed allowlisted actions.
+
+
+## Location security test and Google Maps
+
+The Android app includes a local **RUN LOCATION SECURITY TEST** control. It checks the Android runtime permission state and records whether foreground location permission is absent or already granted. When permission is absent, the test does not request GPS; it records that Android reports access denied.
+
+When the user has granted foreground location permission and explicitly approves a remote location request in the app, the app can read the most recent available foreground location. **OPEN LAST LOCATION IN GOOGLE MAPS** opens that permitted coordinate in Google Maps (or a compatible browser). This uses a Google Maps URL and does not embed the Maps SDK.
+
+This is a defensive permission-enforcement check, not a permission bypass test. It does not attempt to obtain GPS coordinates without Android permission, hide location collection, or run a background location service. Rebuild the APK after source changes.
