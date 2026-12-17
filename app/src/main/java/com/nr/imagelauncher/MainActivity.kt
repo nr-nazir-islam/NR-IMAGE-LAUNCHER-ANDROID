@@ -23,6 +23,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
+    private val defaultBackendUrl = "https://nr-image-launcher-android.vercel.app"
     private lateinit var status: TextView
     private lateinit var backend: EditText
     private lateinit var pairing: EditText
@@ -64,7 +65,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        backend.setText(prefs.getString("backend", "https://nr-image-launcher-android.vercel.app"))
+        backend.setText(defaultBackendUrl)
+        backend.isEnabled = false
+        backend.isFocusable = false
+        backend.isClickable = false
         device.setText(prefs.getString("device", ""))
         token.setText(prefs.getString("token", ""))
         if (device.text.isNotBlank() && token.text.isNotBlank()) startPolling()
@@ -82,7 +86,11 @@ class MainActivity : AppCompatActivity() {
         fun button(s: String, f: () -> Unit) = Button(this).apply { text=s; setOnClickListener { f() } }
         panel.addView(label("NR ANDROID CONNECTION", 23f))
         panel.addView(label("Foreground-only · explicit approval · HTTPS"))
-        backend=field("Backend URL"); panel.addView(backend)
+        backend=field("Backend URL (automatically configured)")
+        backend.isEnabled = false
+        backend.isFocusable = false
+        backend.isClickable = false
+        panel.addView(backend)
         pairing=field("One-time pairing code", true); panel.addView(pairing)
         panel.addView(button("PAIR DEVICE") { pairDevice() })
         device=field("Device ID"); panel.addView(device)
@@ -113,7 +121,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pairDevice() {
-        val base=backend.text.toString().trim()
+        val base=defaultBackendUrl
         val code=pairing.text.toString()
         if(!base.startsWith("https://") || code.isBlank()) { status.text="Enter HTTPS URL and pairing code."; return }
         status.text="Pairing…"
@@ -136,10 +144,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveAndConnect() {
-        val base=backend.text.toString().trim().trimEnd('/')
+        val base=defaultBackendUrl.trimEnd('/')
         val id=device.text.toString().trim(); val secret=token.text.toString().trim()
         if(!base.startsWith("https://") || id.isBlank() || secret.isBlank()) { status.text="Enter valid HTTPS URL, device ID and token."; return }
-        prefs.edit().putString("backend",base).putString("device",id).putString("token",secret).apply()
+        prefs.edit().putString("backend",defaultBackendUrl).putString("device",id).putString("token",secret).apply()
         startPolling()
     }
 
@@ -167,7 +175,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun api(body: JSONObject, secret: String): JSONObject {
-        val base=prefs.getString("backend",backend.text.toString().trim().trimEnd('/')) ?: ""
+        val base=defaultBackendUrl.trimEnd('/')
         val conn=(URL(base+"/api/relay").openConnection() as HttpURLConnection)
         conn.requestMethod="POST"; conn.connectTimeout=10000; conn.readTimeout=15000
         conn.setRequestProperty("Content-Type","application/json"); conn.setRequestProperty("Authorization","Bearer $secret"); conn.doOutput=true
