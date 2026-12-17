@@ -3,120 +3,237 @@ package com.nr.imagelauncher
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var imageView: ImageView
     private lateinit var status: TextView
+    private lateinit var backend: EditText
+    private lateinit var pairing: EditText
+    private lateinit var device: EditText
+    private lateinit var token: EditText
+    private lateinit var preview: ImageView
+    private val prefs by lazy { getSharedPreferences("nr_connection", MODE_PRIVATE) }
+    private val handler = Handler(Looper.getMainLooper())
+    private var selectedUri: Uri? = null
+    private var polling = false
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        val granted = result.filterValues { it }.keys
-        status.text = "Permissions granted: " + if (granted.isEmpty()) "none" else granted.joinToString()
-        if (hasImagePermission()) openPicker()
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            preview.setImageURI(uri)
+            status.text = "Image selected. Only its filename can be shared after approval."
+        }
     }
 
-    private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) { }
-            imageView.setImageURI(uri)
-            status.text = "Image selected. Preview only; image files never execute programs."
-        } else {
-            status.text = "No image selected."
-        }
+    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        status.text = "Permission results received. Location is still requested only after phone approval."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildScreen()
-        requestOnlyChosenPermissions()
+        buildUi()
+        backend.setText(prefs.getString("backend", "https://nr-image-launcher-android.vercel.app"))
+        device.setText(prefs.getString("device", ""))
+        token.setText(prefs.getString("token", ""))
+        if (device.text.isNotBlank() && token.text.isNotBlank()) startPolling()
     }
 
-    private fun requestOnlyChosenPermissions() {
-        val wanted = mutableListOf(
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        )
-        if (Build.VERSION.SDK_INT >= 34) {
-            wanted.add(Manifest.permission.READ_MEDIA_IMAGES)
-            wanted.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        } else if (Build.VERSION.SDK_INT >= 33) {
-            wanted.add(Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            wanted.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-        val missing = wanted.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) {
-            status.text = "Selected permissions already granted."
-            openPicker()
-        } else {
-            permissionLauncher.launch(missing.toTypedArray())
-        }
-    }
-
-    private fun hasImagePermission(): Boolean {
-        val p = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
-                else Manifest.permission.READ_EXTERNAL_STORAGE
-        return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED ||
-            (Build.VERSION.SDK_INT >= 34 &&
-             checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED)
-    }
-
-    private fun openPicker() {
-        imagePicker.launch(arrayOf("image/*"))
-    }
-
-    private fun buildScreen() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
-            setBackgroundColor(0xFF101827.toInt())
-        }
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22,22,22,22); setBackgroundColor(0xFF101827.toInt()) }
         val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        fun label(s: String, size: Float = 15f) = TextView(this).apply { text=s; textSize=size; setTextColor(0xFFF2F5FA.toInt()); setPadding(0,9,0,9) }
+        fun field(hintText: String, secret: Boolean = false) = EditText(this).apply {
+            hint=hintText; setSingleLine(true); setTextColor(0xFFFFFFFF.toInt()); setHintTextColor(0xFF9CA3AF.toInt())
+            if(secret) inputType= android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        fun label(value: String, size: Float = 16f) = TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(0xFFF2F5FA.toInt())
-            setPadding(0, 10, 0, 10)
-        }
-        fun action(text: String, onTap: () -> Unit) = Button(this).apply {
-            this.text = text
-            setOnClickListener { onTap() }
-        }
+        fun button(s: String, f: () -> Unit) = Button(this).apply { text=s; setOnClickListener { f() } }
+        panel.addView(label("NR ANDROID CONNECTION", 23f))
+        panel.addView(label("Foreground-only · explicit approval · HTTPS"))
+        backend=field("Backend URL"); panel.addView(backend)
+        pairing=field("One-time pairing code", true); panel.addView(pairing)
+        panel.addView(button("PAIR DEVICE") { pairDevice() })
+        device=field("Device ID"); panel.addView(device)
+        token=field("Device token", true); panel.addView(token)
+        panel.addView(button("SAVE AND CONNECT") { saveAndConnect() })
+        panel.addView(button("SELECT IMAGE") { picker.launch(arrayOf("image/*")) })
+        preview=ImageView(this).apply { adjustViewBounds=true; scaleType=ImageView.ScaleType.FIT_CENTER; setBackgroundColor(0xFF263449.toInt()) }
+        panel.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,300))
+        status=label("Not connected.")
+        panel.addView(status)
+        panel.addView(label("Only PING, DEVICE_STATUS, foreground location and selected-image filename requests are supported. Every request needs approval here."))
+        scroll.addView(panel); root.addView(scroll); setContentView(root)
+    }
 
-        content.addView(label("NR IMAGE LAUNCHER", 24f))
-        content.addView(label("Permission test: Photos/Files and foreground Location only."))
-        imageView = ImageView(this).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF263449.toInt())
+    private fun requestJson(path: String, body: JSONObject, auth: String? = null): JSONObject {
+        val conn = (URL(backend.text.toString().trim().trimEnd('/') + path).openConnection() as HttpURLConnection)
+        conn.requestMethod="POST"; conn.connectTimeout=10000; conn.readTimeout=15000
+        conn.setRequestProperty("Content-Type","application/json")
+        if(auth != null) conn.setRequestProperty("Authorization","Bearer $auth")
+        conn.doOutput=true
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val stream=if(conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+        val text=stream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val json=JSONObject(text)
+        if(json.has("error")) throw IllegalStateException(json.getString("error"))
+        return json
+    }
+
+    private fun pairDevice() {
+        val base=backend.text.toString().trim()
+        val code=pairing.text.toString()
+        if(!base.startsWith("https://") || code.isBlank()) { status.text="Enter HTTPS URL and pairing code."; return }
+        status.text="Pairing…"
+        thread {
+            try {
+                val conn=(URL(base.trimEnd('/')+"/api/relay").openConnection() as HttpURLConnection)
+                conn.requestMethod="POST"; conn.connectTimeout=10000; conn.readTimeout=15000
+                conn.setRequestProperty("Content-Type","application/json"); conn.doOutput=true
+                conn.outputStream.use { it.write(JSONObject().put("mode","pair").put("pairCode",code).toString().toByteArray()) }
+                val stream=if(conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val data=JSONObject(stream.bufferedReader().use { it.readText() }); conn.disconnect()
+                if(data.has("error")) throw IllegalStateException(data.getString("error"))
+                runOnUiThread {
+                    device.setText(data.getString("deviceId")); token.setText(data.getString("token"))
+                    saveAndConnect()
+                    pairing.text.clear()
+                }
+            } catch(e: Exception) { runOnUiThread { status.text="Pairing failed: "+e.message } }
         }
-        content.addView(imageView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 420
-        ))
-        content.addView(action("SELECT IMAGE") { openPicker() })
-        status = label("Waiting for permission selection.")
-        content.addView(status)
-        content.addView(label("No camera, microphone, contacts, SMS, phone, background location, or internet permission."))
-        content.addView(label("Termux launch: am start -n com.nr.imagelauncher/.MainActivity"))
-        scroll.addView(content)
-        root.addView(scroll)
-        setContentView(root)
+    }
+
+    private fun saveAndConnect() {
+        val base=backend.text.toString().trim().trimEnd('/')
+        val id=device.text.toString().trim(); val secret=token.text.toString().trim()
+        if(!base.startsWith("https://") || id.isBlank() || secret.isBlank()) { status.text="Enter valid HTTPS URL, device ID and token."; return }
+        prefs.edit().putString("backend",base).putString("device",id).putString("token",secret).apply()
+        startPolling()
+    }
+
+    private fun startPolling() {
+        if(polling) return
+        polling=true
+        status.text="Connected client starting. Keep this app open."
+        pollOnce()
+    }
+
+    private fun pollOnce() {
+        if(!polling || isFinishing) return
+        thread {
+            try {
+                val id=prefs.getString("device","") ?: ""
+                val secret=prefs.getString("token","") ?: ""
+                val body=JSONObject().put("mode","poll").put("deviceId",id)
+                val response=api(body,secret)
+                val request=response.optJSONObject("request")
+                if(request != null) runOnUiThread { askApproval(request) }
+                else runOnUiThread { status.text="Connected · waiting for approved requests" }
+            } catch(e: Exception) { runOnUiThread { status.text="Connection: "+e.message } }
+            handler.postDelayed({ pollOnce() },3000)
+        }
+    }
+
+    private fun api(body: JSONObject, secret: String): JSONObject {
+        val base=prefs.getString("backend",backend.text.toString().trim().trimEnd('/')) ?: ""
+        val conn=(URL(base+"/api/relay").openConnection() as HttpURLConnection)
+        conn.requestMethod="POST"; conn.connectTimeout=10000; conn.readTimeout=15000
+        conn.setRequestProperty("Content-Type","application/json"); conn.setRequestProperty("Authorization","Bearer $secret"); conn.doOutput=true
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val stream=if(conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+        val data=JSONObject(stream.bufferedReader().use { it.readText() }); conn.disconnect()
+        if(data.has("error")) throw IllegalStateException(data.getString("error"))
+        return data
+    }
+
+    private fun askApproval(request: JSONObject) {
+        val action=request.optString("action")
+        val requestId=request.optString("requestId")
+        val message=when(action) {
+            "PING" -> "Windows is checking whether this phone is reachable."
+            "DEVICE_STATUS" -> "Windows requests basic app/device status."
+            "REQUEST_LOCATION" -> "Windows requests your current foreground location."
+            "LIST_PICKED_FILES" -> "Windows requests the filename of the image you selected in this app."
+            else -> "Unsupported request."
+        }
+        AlertDialog.Builder(this).setTitle("NR request approval").setMessage(message)
+            .setPositiveButton("Approve") { _, _ -> performApproved(action,requestId) }
+            .setNegativeButton("Deny") { _, _ -> sendResult(requestId,"denied","User denied request.") }
+            .setOnCancelListener { sendResult(requestId,"denied","Approval dismissed.") }.show()
+    }
+
+    private fun performApproved(action: String, requestId: String) {
+        thread {
+            val result=try {
+                when(action) {
+                    "PING" -> "PONG"
+                    "DEVICE_STATUS" -> "NR Android app is open in foreground."
+                    "REQUEST_LOCATION" -> getForegroundLocation()
+                    "LIST_PICKED_FILES" -> getSelectedFilename()
+                    else -> throw IllegalArgumentException("Unsupported action")
+                }
+            } catch(e: Exception) { "Unavailable: "+e.message }
+            sendResult(requestId, if(result.startsWith("Unavailable:")) "denied" else "approved", result)
+        }
+    }
+
+    private fun getSelectedFilename(): String {
+        val uri=selectedUri ?: throw IllegalStateException("Select an image in the app first.")
+        var name="selected-image"
+        contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c ->
+            if(c.moveToFirst()) name=c.getString(0) ?: name
+        }
+        return "Selected image: "+name.take(200)
+    }
+
+    private fun getForegroundLocation(): String {
+        val fine=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        val coarse=checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        if(!fine && !coarse) throw SecurityException("Grant foreground location permission in Android Settings.")
+        val manager=getSystemService(LOCATION_SERVICE) as LocationManager
+        val providers=manager.getProviders(true)
+        var best: Location?=null
+        for(provider in providers) {
+            try {
+                val candidate=manager.getLastKnownLocation(provider)
+                if(candidate!=null && (best==null || candidate.time>best!!.time)) best=candidate
+            } catch(_: SecurityException) {}
+        }
+        val loc=best ?: throw IllegalStateException("No recent location available. Enable device location and retry.")
+        return "Latitude=${loc.latitude}, Longitude=${loc.longitude}, AccuracyMeters=${loc.accuracy}"
+    }
+
+    private fun sendResult(requestId: String, resultStatus: String, result: String) {
+        try {
+            val id=prefs.getString("device","") ?: ""
+            val secret=prefs.getString("token","") ?: ""
+            api(JSONObject().put("mode","result").put("deviceId",id).put("requestId",requestId)
+                .put("status",resultStatus).put("result",result),secret)
+            runOnUiThread { status.text="Request completed: "+resultStatus }
+        } catch(e: Exception) { runOnUiThread { status.text="Could not send result: "+e.message } }
+    }
+
+    override fun onDestroy() {
+        polling=false
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 }
