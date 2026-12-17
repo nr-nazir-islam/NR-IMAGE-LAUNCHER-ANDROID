@@ -24,9 +24,10 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     private val defaultBackendUrl = "https://nr-image-launcher-android.vercel.app"
+    // Set your one-time Vercel RELAY_PAIRING_CODE here before building the APK.
+    private val pairingCode = "PASTE_YOUR_RELAY_PAIRING_CODE_HERE"
     private lateinit var status: TextView
     private lateinit var backend: EditText
-    private lateinit var pairing: EditText
     private lateinit var device: EditText
     private lateinit var token: EditText
     private lateinit var preview: ImageView
@@ -91,8 +92,7 @@ class MainActivity : AppCompatActivity() {
         backend.isFocusable = false
         backend.isClickable = false
         panel.addView(backend)
-        panel.addView(label("এখানে Pairing Code লিখুন"))
-        pairing=field("Pairing Code লিখুন", true); panel.addView(pairing)
+        panel.addView(label("Pairing code is configured in the app source."))
         panel.addView(button("PAIR DEVICE") { pairDevice() })
         device=field("Device ID"); panel.addView(device)
         token=field("Device token", true); panel.addView(token)
@@ -123,8 +123,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun pairDevice() {
         val base=defaultBackendUrl
-        val code=pairing.text.toString()
-        if(!base.startsWith("https://") || code.isBlank()) { status.text="Enter HTTPS URL and pairing code."; return }
+        val code=pairingCode
+        if(!base.startsWith("https://") || code.isBlank() || code == "PASTE_YOUR_RELAY_PAIRING_CODE_HERE") { status.text="Set pairingCode in MainActivity.kt before building."; return }
         status.text="Pairing…"
         thread {
             try {
@@ -138,7 +138,6 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     device.setText(data.getString("deviceId")); token.setText(data.getString("token"))
                     saveAndConnect()
-                    pairing.text.clear()
                 }
             } catch(e: Exception) { runOnUiThread { status.text="Pairing failed: "+e.message } }
         }
